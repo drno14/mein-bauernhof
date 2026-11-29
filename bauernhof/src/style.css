@@ -65,3 +65,14 @@ canvas { display: block; }
 #hof-panel button small { display: block; font-size: 12px; color: #ffd25a; margin-top: 2px; }
 #hof-panel button.x { width: 100%; margin-top: 14px; text-align: center; background: rgba(0, 0, 0, .25); }
 #hof-panel .n { margin: 6px 0 0; font-size: 12px; opacity: .65; }
+
+/* Pferde-Ausrüstung: Fenster rechts, damit das Pferd sichtbar bleibt */
+#hof-panel.tack { left: auto; right: 16px; top: 50%; transform: translateY(-50%); width: min(380px, 92vw); }
+#hof-panel.tack .g { grid-template-columns: 1fr 1fr; }
+#hof-panel .sw { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; border: 1px solid rgba(255, 255, 255, .6); vertical-align: -1px; }
+#hof-panel.tack { padding: 12px 14px; }
+#hof-panel.tack h4 { margin: 8px 0 4px; }
+#hof-panel.tack button { padding: 5px 8px; font-size: 13px; border-radius: 10px; }
+#hof-panel.tack button small { font-size: 11px; margin-top: 0; }
+#hof-panel.tack .g { gap: 5px; }
+#hof-panel.tack button.x { margin-top: 8px; padding: 7px; }

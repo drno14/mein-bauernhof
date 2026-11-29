@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SEA_LEVEL } from './world/terrain.js';
 import { propMaterial } from './world/props.js';
+import { TACK_SLOTS, TACK_PRICE, applyTack } from './tack.js';
 
 /*
  * Der Hof: Münzen, Ställe, Tiere kaufen, Felder.
@@ -146,6 +147,10 @@ export class Hof {
   constructor({ scene, terrain, animals, player, getYaw, blocked }) {
     Object.assign(this, { scene, terrain, animals, player, getYaw, blocked });
     this.pens = []; this.fields = []; this.shops = []; this.free = [];
+    this.wardrobe = new Set();   // gekaufte Ausrüstung, z. B. 'saddle:west_braun'
+    this.mode = 'menu';          // 'menu' (Bauen/Kaufen) oder 'tack' (Pferd ausrüsten)
+    this.tackHorse = null;
+    this.riding = null;          // wird von main.js gesetzt
     this.coins = START_COINS;
     this.crop = 'weizen';
     this.open = false;
@@ -158,7 +163,8 @@ export class Hof {
     addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Escape' && this.open) this.toggle(false);
-      else if (e.code === 'KeyB') this.toggle();
+      else if (e.code === 'KeyB') this.toggle(this.open && this.mode === 'tack' ? true : !this.open, 'menu');
+      else if (e.code === 'KeyG') { if (this.open && this.mode === 'tack') this.toggle(false); else if (!this.open) this.openTack(); }
       else if (e.code === 'KeyF' && !this.open) this.act();
     });
   }
@@ -168,16 +174,20 @@ export class Hof {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { /* neu anfangen */ }
     this.saved = d;
-    if (d) { this.coins = d.coins ?? START_COINS; this.crop = CROPS[d.crop] ? d.crop : 'weizen'; }
+    if (d) {
+      this.coins = d.coins ?? START_COINS; this.crop = CROPS[d.crop] ? d.crop : 'weizen';
+      this.wardrobe = new Set(d.wardrobe ?? []);
+    }
   }
   _save() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        coins: this.coins, crop: this.crop,
-        pens: this.pens.map((p) => ({ kind: p.kind, x: p.x, z: p.z, yaw: p.yaw, animals: p.rec.animals, store: p.rec.store, acc: p.rec.acc })),
+        coins: this.coins, crop: this.crop, wardrobe: [...this.wardrobe],
+        pens: this.pens.map((p) => ({ kind: p.kind, x: p.x, z: p.z, yaw: p.yaw, animals: p.rec.animals, store: p.rec.store, acc: p.rec.acc,
+          horseTacks: p.list.filter((e) => e.type === 'horse').map((e) => e.a.tack ?? null) })),
         shops: this.shops.map((q) => ({ x: q.x, z: q.z, yaw: q.yaw, till: q.till })),
         fields: this.fields.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, crop: f.crop, t: f.t })),
-        free: this.free.filter((e) => !e.a.dead).map((e) => ({ type: e.type, x: e.a.root.position.x, z: e.a.root.position.z })),
+        free: this.free.filter((e) => !e.a.dead).map((e) => ({ type: e.type, x: e.a.root.position.x, z: e.a.root.position.z, tack: e.a.tack ?? null })),
       }));
     } catch { /* ignorieren */ }
   }
@@ -189,7 +199,7 @@ export class Hof {
       for (const r of d.pens) this._makePen(r);
       for (const r of d.fields ?? []) this._makeField(r);
       for (const r of d.shops ?? []) this._makeShop(r);
-      for (const r of d.free ?? []) this._spawnFree(r.type, r.x, r.z);
+      for (const r of d.free ?? []) this._spawnFree(r.type, r.x, r.z, r.tack);
     } else {
       const spot = this._findSpot();
       this._makePen({ kind: 'stall', x: spot.x, z: spot.z, yaw: spot.yaw, animals: ['chick', 'chick', 'sheep', 'horse'], store: {}, acc: {} });
@@ -240,7 +250,7 @@ export class Hof {
   // ---------- Ställe ----------
   _makePen(rec) {
     const def = PENS[rec.kind] ?? PENS.stall;
-    const pen = { kind: PENS[rec.kind] ? rec.kind : 'stall', def, x: rec.x, z: rec.z, yaw: rec.yaw, w: def.w, d: def.d, breedT: 0, rec: { animals: [...rec.animals], store: { ...(rec.store ?? {}) }, acc: { ...(rec.acc ?? {}) } },
+    const pen = { kind: PENS[rec.kind] ? rec.kind : 'stall', def, x: rec.x, z: rec.z, yaw: rec.yaw, w: def.w, d: def.d, breedT: 0, rec: { animals: [...rec.animals], store: { ...(rec.store ?? {}) }, acc: { ...(rec.acc ?? {}) }, horseTacks: rec.horseTacks ?? [] },
       obs: [], list: [], group: new THREE.Group(), restockT: 2 };
     const hw = def.w / 2, hd = def.d / 2, G = def.gate;
     const g = pen.group;
@@ -292,7 +302,11 @@ export class Hof {
     pen.label = this._label();
     this.scene.add(g);
     this.pens.push(pen);
-    for (const t of pen.rec.animals) this._spawnInPen(pen, t);
+    const tacks = [...(pen.rec.horseTacks ?? [])];
+    for (const t of pen.rec.animals) {
+      const a = this._spawnInPen(pen, t);
+      if (t === 'horse' && a) { const tk = tacks.shift(); if (tk) applyTack(a, tk); }
+    }
     return pen;
   }
 
@@ -309,10 +323,11 @@ export class Hof {
     return a;
   }
 
-  _spawnFree(type, x, z) {
+  _spawnFree(type, x, z, tack = null) {
     const a = this.animals.spawnAt(type, x, z);
     if (!a) return;
     a.pet = true; a.owned = true;
+    if (tack && type === 'horse') applyTack(a, tack);
     this.free.push({ type, a });
   }
 
@@ -671,12 +686,14 @@ export class Hof {
     this.el.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-a]');
       if (!b || b.disabled) return;
-      const [kind, arg] = b.dataset.a.split(':');
+      const [kind, arg, arg2] = b.dataset.a.split(':');
       if (kind === 'pen') this.buildPen(arg);
       else if (kind === 'shop') this.buildShop();
       else if (kind === 'field') this.buildField();
       else if (kind === 'buy') this.buyAnimal(arg);
       else if (kind === 'crop') { this.crop = arg; this._save(); this.render(); }
+      else if (kind === 'tack') this.equipTack(arg, arg2 ?? '');
+      else if (kind === 'strip') this.stripTack();
       else if (kind === 'close') this.toggle(false);
     });
   }
@@ -689,15 +706,85 @@ export class Hof {
     if (this.coinEl) this.coinEl.textContent = `🪙 ${this.coins}`;
   }
 
-  toggle(on = !this.open) {
+  toggle(on = !this.open, mode = 'menu') {
     this.open = on;
+    if (on) this.mode = mode;
     this.el.style.display = on ? 'block' : 'none';
+    this.el.classList.toggle('tack', on && this.mode === 'tack');
     if (on) { if (document.pointerLockElement) document.exitPointerLock?.(); this.render(); }
+  }
+
+  // ---------- Pferde-Ausrüstung (G) ----------
+  /** Das Pferd, das gerade ausgerüstet werden kann: das geritten wird oder ein eigenes in der Nähe. */
+  _tackTarget() {
+    const r = this.riding?.active?.horse?.animal;
+    if (r) return r;
+    const pl = this.player.position;
+    let best = null, bd = 4.5 * 4.5;
+    for (const a of this.animals.all) {
+      if (a.name !== 'horse' || a.dead || !(a.pen || a.owned)) continue;
+      const d = (a.root.position.x - pl.x) ** 2 + (a.root.position.z - pl.z) ** 2;
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  openTack() {
+    const a = this._tackTarget();
+    if (!a) {
+      const wild = this.animals.findRideable(this.player.position, 4.5);
+      return this.toast(wild ? 'Dieses Pferd gehört dir nicht. Kaufe ein Pferd im Menü (B) oder geh zu einem aus deinem Stall.' : 'Geh zu einem deiner Pferde und drücke G, um es auszurüsten.');
+    }
+    this.tackHorse = a;
+    this.toggle(true, 'tack');
+  }
+
+  equipTack(slot, key) {
+    const a = this.tackHorse;
+    if (!a || a.dead || !TACK_SLOTS[slot]) return;
+    const cfg = { ...(a.tack ?? {}) };
+    if (!key) cfg[slot] = null;
+    else {
+      const id = `${slot}:${key}`, price = TACK_PRICE(slot, key);
+      if (!this.wardrobe.has(id)) {
+        if (this.coins < price) return this.toast('Dir fehlen die Münzen dafür.');
+        this.coins -= price; this.wardrobe.add(id);
+      }
+      cfg[slot] = key;
+    }
+    applyTack(a, cfg);
+    this._done(key ? '🐴 Angelegt!' : 'Abgenommen.');
+  }
+
+  stripTack() {
+    if (!this.tackHorse) return;
+    applyTack(this.tackHorse, {});
+    this._done('Alles abgenommen.');
+  }
+
+  _renderTack() {
+    const a = this.tackHorse, cur = a?.tack ?? {};
+    const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+    let h = `<h3>🐴 Pferd ausrüsten <span>🪙 ${this.coins}</span></h3>`;
+    for (const [slot, S] of Object.entries(TACK_SLOTS)) {
+      h += `<h4>${S.name}</h4><div class="g">`;
+      h += `<button data-a="tack:${slot}" class="${cur[slot] ? '' : 'sel'}">ohne<small>&nbsp;</small></button>`;
+      for (const [key, name, col, price] of S.variants) {
+        const own = this.wardrobe.has(`${slot}:${key}`);
+        const ok = own || this.coins >= price;
+        h += `<button data-a="tack:${slot}:${key}" class="${cur[slot] === key ? 'sel' : ''}" ${ok ? '' : 'disabled'}>`
+          + `<i class="sw" style="background:${hex(col)}"></i>${name}<small>${own ? '✓ gekauft' : price + ' 🪙'}</small></button>`;
+      }
+      h += `</div>`;
+    }
+    h += `<button class="x" data-a="strip:">Alles abnehmen</button><button class="x" data-a="close:">Fertig (G / Esc)</button>`;
+    this.el.innerHTML = h;
   }
 
   render() {
     this._renderCoins();
     if (!this.open) return;
+    if (this.mode === 'tack') return this._renderTack();
     const btn = (a, label, cost, ok, sel = false) =>
       `<button data-a="${a}" class="${sel ? 'sel' : ''}" ${ok ? '' : 'disabled'}>${label}<small>${cost}</small></button>`;
     let h = `<h3>🌾 Mein Hof <span>🪙 ${this.coins}</span></h3>`;

@@ -406,6 +406,7 @@ await animals.init();
 hof = new Hof({ scene, terrain, animals, player, getYaw: () => yaw,
   blocked: (x, z) => worldCollides(x, z, terrain.height(x, z), 0.5) });
 extraObstacleSources.push((x, z) => hof.obstacles(x, z));
+hof.riding = riding;
 hof.init();
 const startMs = performance.now() - t0;
 

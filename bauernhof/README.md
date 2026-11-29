@@ -23,6 +23,7 @@ Du startest mit 150 Münzen und einem fertigen Stall (2 Hühner, 1 Schaf, 1 Pfer
 | **B** | Menü: Stall bauen, Feld anlegen, Tiere kaufen, Saatgut wählen |
 | **F** | beim Stall: Eier, Wolle, Milch, Dünger einsammeln und verkaufen · beim Feld: säen / ernten |
 | **E** | aufs Pferd steigen / absteigen (W/S, A/D, Shift = Galopp) |
+| **G** | beim eigenen Pferd (oder im Sattel): Pferd ausrüsten |
 | N · T | Wetter wechseln · +2 Stunden |
 
 - **Ställe** werden direkt vor dir gebaut (Platz lassen!). Die Tiere liefern von allein:
@@ -32,6 +33,7 @@ Du startest mit 150 Münzen und einem fertigen Stall (2 Hühner, 1 Schaf, 1 Pfer
 - **Hofladen** (300 Münzen): holt Waren aus den Ställen in der Nähe (bis 70 m) und verkauft sie mit 30 % Aufschlag.
   Mit F leerst du die Kasse.
 - **Tiere**: Huhn 30, Schaf 80, Kuh 150, Pferd 250 Münzen. Sie kommen in den nächsten Stall mit freiem Platz.
+- **Pferde-Ausrüstung** (G): Schabracke (6 Farben), Sattel (englisch/Western), Zaumzeug mit Zügeln, Brustgurt und Halsband mit Glocke oder Blumenkranz, 25–130 Münzen. Einmal gekauft, kannst du sie jedem Pferd anlegen. Wird mit dem Hof gespeichert.
 - **Felder** (40 Münzen): Weizen, Karotten oder Kürbisse säen, warten, ernten.
 - Steigst du ausserhalb des Stalls vom Pferd, bleibt es dort – es gehört dir weiter und du kannst es wieder reiten.
 - Der Hof wird automatisch im Browser gespeichert.

@@ -64,11 +64,11 @@ export class Riding {
     o.rotation.y = a.heading;
     const sp = Math.abs(a.speed), anim = sp > 5.5 ? 'run' : sp > 0.3 ? 'walk' : 'idle';
     a.horse.animal.play?.(anim, anim === 'run' ? sp / 9 : anim === 'walk' ? Math.max(sp / 2.5, 0.6) : 1);
-    return { x: a.x, y: o.position.y + a.saddle, z: a.z, heading: a.heading, speed: a.speed, cfg: HORSE };
+    return { x: a.x, y: o.position.y + a.saddle + (a.horse.animal.tack?.saddle ? 0.09 : 0), z: a.z, heading: a.heading, speed: a.speed, cfg: HORSE };
   }
 
   update(playerPos) {
-    if (this.active) this.prompt = 'E – absteigen · W/S Schritt/zurück · A/D lenken · Shift Galopp';
-    else this.prompt = this.nearest(playerPos) ? 'E – aufs Pferd steigen' : '';
+    if (this.active) this.prompt = 'E – absteigen · W/S Schritt/zurück · A/D lenken · Shift Galopp · G Ausrüstung';
+    else this.prompt = this.nearest(playerPos) ? 'E – aufs Pferd steigen · G – ausrüsten' : '';
   }
 }
