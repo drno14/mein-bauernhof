@@ -10,6 +10,7 @@ import { createSituations } from './situations.js';
 import { AnimalManager } from './animals.js';
 import { Riding } from './riding.js';
 import { Hof } from './hof.js';
+import { Vehicles } from './vehicles.js';
 
 // ---------- Einstellungen ----------
 const WALK_SPEED = 1.7;      // Gehen mit W (m/s)
@@ -230,6 +231,21 @@ addEventListener('keydown', (e) => {
 let camOrbit = 0;   // Maus-Umschauen beim Reiten (relativ zur Reitrichtung)
 function toggleHorse() {
   const p = player.position;
+  if (vehicles.active) {
+    const heading = vehicles.active.heading;
+    const out = vehicles.exit();
+    if (!out) return;
+    p.set(out.x, terrain.height(out.x, out.z), out.z);
+    player.visible = true;
+    yaw = heading + camOrbit; camOrbit = 0;
+    velocityY = 0; onGround = true; speed = 0;
+    hof?._save();
+    return;
+  }
+  if (!riding.active && !riding.nearest(p) && vehicles.tryEnter(p)) {
+    player.visible = false; camOrbit = 0;
+    return;
+  }
   if (riding.active) {
     const heading = riding.active.heading;
     const out = riding.exit();
@@ -252,7 +268,7 @@ const hint = document.getElementById('hint');
 canvas.addEventListener('click', () => { if (!hof?.open) canvas.requestPointerLock?.(); });
 document.addEventListener('pointerlockchange', () => {
   hint.textContent = document.pointerLockElement === canvas
-    ? 'W gehen · Shift sprinten · Leertaste springen · E Pferd · F einsammeln/säen/ernten · B Menü · N Wetter · T Uhrzeit · Esc'
+    ? 'W gehen · Shift sprinten · Leertaste springen · E Pferd/Fahrzeug · C einfangen · F einsammeln/säen/ernten · B Menü · N Wetter · T Uhrzeit · Esc'
     : 'Ins Bild klicken, um mit der Maus zu steuern · B = Menü (bauen & kaufen)';
 });
 let dragging = false;
@@ -260,7 +276,7 @@ canvas.addEventListener('mousedown', () => { dragging = true; });
 addEventListener('mouseup', () => { dragging = false; });
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas && !dragging) return;
-  if (riding.active) camOrbit -= e.movementX * MOUSE_SENS;
+  if (riding.active || vehicles.active) camOrbit -= e.movementX * MOUSE_SENS;
   else yaw -= e.movementX * MOUSE_SENS;
   pitch = THREE.MathUtils.clamp(pitch + e.movementY * MOUSE_SENS, PITCH_MIN, PITCH_MAX);
 });
@@ -299,8 +315,28 @@ function updateRiding(dt) {
   camera.fov = fov; camera.updateProjectionMatrix();
 }
 
+function updateVehicle(dt) {
+  const p = player.position;
+  const k = (c) => (keys.has(c) ? 1 : 0);
+  const d = vehicles.drive(dt, { throttle: hof?.open ? 0 : k('KeyW') - k('KeyS'), steer: k('KeyA') - k('KeyD'), boost: keys.has('ShiftLeft') || keys.has('ShiftRight') });
+  p.set(d.x, d.y - 1.0, d.z);
+  player.rotation.y = d.heading;
+  if (vehicles.active.kind === 'traktor') hof?.tractorWork(d.x, d.z);
+  if (Math.abs(d.speed) > 1.5) camOrbit *= Math.exp(-1.5 * dt);
+  const camYaw = d.heading + camOrbit, dist = d.cfg.camDist;
+  const horiz = dist * Math.cos(pitch * 0.6);
+  camTarget.set(d.x - Math.sin(camYaw) * horiz, d.y + d.cfg.camHeight + dist * Math.sin(pitch * 0.6), d.z - Math.cos(camYaw) * horiz);
+  camTarget.y = Math.max(camTarget.y, terrain.height(camTarget.x, camTarget.z) + 0.8, SEA_LEVEL + 0.6);
+  camera.position.lerp(camTarget, 1 - Math.exp(-8 * dt));
+  lookAt.set(d.x, d.y + 0.4, d.z);
+  camera.lookAt(lookAt);
+  camera.fov = THREE.MathUtils.lerp(camera.fov, FOV_WALK + Math.min(Math.abs(d.speed) * 0.5, 14), 1 - Math.exp(-3 * dt));
+  camera.updateProjectionMatrix();
+}
+
 function update(dt, now) {
   const p = player.position;
+  if (vehicles.active) { updateVehicle(dt); updateWorld(dt, p, now); return; }
   if (riding.active) { updateRiding(dt); updateWorld(dt, p, now); return; }
   drive = null;
   player.rotation.y = yaw;
@@ -384,8 +420,9 @@ function updateWorld(dt, p) {
   camera.updateMatrixWorld();
   animals.update(dt, p);
   riding.update(p);
+  vehicles.update(p);
   hof?.update(dt, p, camera);
-  const prompt = riding.prompt || hof?.prompt || '';
+  const prompt = vehicles.prompt || riding.prompt || hof?.prompt || '';
   if (prompt !== lastPrompt) { lastPrompt = prompt; promptEl.textContent = prompt; promptEl.style.display = prompt ? 'block' : 'none'; }
 }
 let lastPrompt = null;
@@ -407,6 +444,8 @@ hof = new Hof({ scene, terrain, animals, player, getYaw: () => yaw,
   blocked: (x, z) => worldCollides(x, z, terrain.height(x, z), 0.5) });
 extraObstacleSources.push((x, z) => hof.obstacles(x, z));
 hof.riding = riding;
+const vehicles = new Vehicles({ scene, terrain, worldCollides, hof });
+hof.vehicles = vehicles;
 hof.init();
 const startMs = performance.now() - t0;
 
@@ -415,7 +454,7 @@ const isWebGPU = renderer.backend.isWebGPUBackend === true;
 loadingEl.textContent = isWebGPU ? 'Renderer: WebGPU ✓' : 'Renderer: WebGL2 (Fallback – Browser ohne WebGPU)';
 loadingEl.classList.toggle('warn', !isWebGPU);
 console.info(`[Bauernhof] three.js r${THREE.REVISION}, Backend: ${isWebGPU ? 'WebGPU' : 'WebGL2'}, Seed ${SEED}, Start in ${startMs.toFixed(0)} ms`);
-hof.toast('Willkommen auf deinem Hof! B = Menü · F beim Stall = einsammeln · E beim Pferd = reiten');
+hof.toast('Willkommen! B = Menü · C = Tier einfangen · F beim Stall = füttern/einsammeln · E = reiten/fahren');
 
 let last = performance.now();
 let fpsFrames = 0, fpsTime = 0, fps = 0;
@@ -441,7 +480,7 @@ addEventListener('resize', () => {
 });
 
 // Für Tests im Browser
-window.__game = { hof, riding, player, terrain, chunks, animals, isWebGPU, anim, camera, SEED, situations,
+window.__game = { vehicles, hof, riding, player, terrain, chunks, animals, isWebGPU, anim, camera, SEED, situations,
   get drive() { return drive; },
   get yaw() { return yaw; }, set yaw(v) { yaw = v; },
   get pitch() { return pitch; }, set pitch(v) { pitch = v; },

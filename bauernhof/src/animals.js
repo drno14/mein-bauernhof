@@ -713,6 +713,23 @@ export class AnimalManager {
   }
 
   /** Tier einer Art an einer Stelle erzeugen (z. B. nächtliche Wölfe). */
+  /** Nächstes wildes Hoftier (Kuh/Schaf/Pferd) in Reichweite, das noch niemandem gehört. */
+  findWild(pos, maxDist) {
+    let best = null, bd = maxDist * maxDist;
+    for (const a of this.all) {
+      if (a.dead || a.ridden || a.pet || a.pen || a.owned || !['cow', 'sheep', 'horse'].includes(a.name)) continue;
+      const p = a.root.position, d = (p.x - pos.x) ** 2 + (p.z - pos.z) ** 2;
+      if (d <= bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  /** Tier aus der Welt nehmen (z. B. wenn es eingefangen und in einen Stall gebracht wird). */
+  capture(a) {
+    const i = this.all.indexOf(a);
+    if (i >= 0) this.removeAt(i);
+  }
+
   spawnAt(name, x, z) {
     const tpl = this.templates[name];
     if (!tpl || this.all.length >= MAX_ANIMALS + 10) return null;

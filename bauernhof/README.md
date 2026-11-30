@@ -43,3 +43,10 @@ Andere Welt: `?seed=42` an die Adresse anhängen.
 ## Lizenzen
 
 Alle 3D-Modelle sind CC0 – Details in [`public/models/LIZENZEN.txt`](public/models/LIZENZEN.txt).
+
+## Neu: Fahrzeuge, Füttern, Einfangen
+
+- **Start**: Du hast keinen Stall mehr. Zuerst mit **B** einen Stall bauen (200 Münzen).
+- **Einfangen (C)**: Wilde Kühe, Schafe und Pferde in der Nähe (6 m) kommen kostenlos in den nächsten Stall mit Platz.
+- **Füttern**: Tiere brauchen Futter, sonst liefern sie nichts. Heu kaufen (B, 5 Ballen = 60 Münzen) oder auf Feldern Weizen ernten (+1 Ballen). **F** beim Stall füttert und sammelt ein. Ein Ballen = 10 Mahlzeiten, jedes Tier frisst alle 20 s eine.
+- **Traktor** (600) und **Pickup** (900) im Menü kaufen, **E** zum Ein-/Aussteigen, W/S Gas, A/D lenken, Shift schneller. Der Traktor erntet reife Felder, über die er fährt, und sät sofort die gewählte Frucht neu.

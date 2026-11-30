@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SEA_LEVEL } from './world/terrain.js';
 import { propMaterial } from './world/props.js';
+import { VEHICLES } from './vehicles.js';
 import { TACK_SLOTS, TACK_PRICE, applyTack } from './tack.js';
 
 /*
@@ -12,7 +13,9 @@ import { TACK_SLOTS, TACK_PRICE, applyTack } from './tack.js';
  */
 
 const STORE_KEY = 'bauernhof-v1';
-const START_COINS = 150;
+const START_COINS = 350;
+// Futter: ein Ballen = 10 Mahlzeiten, jedes Tier frisst alle 20 s eine. Ohne Futter liefern die Tiere nichts.
+const HAY = { price: 12, meals: 10, every: 20, perAnimal: 10, buyQty: 5 };
 
 export const ANIMALS = {
   chick: { name: 'Huhn',  icon: '🐔', price: 30,  item: 'egg',  every: 25 },
@@ -31,7 +34,7 @@ const ITEMS = {
   fleece:  { icon: '🧣', name: 'Lamawolle', value: 40 },
 };
 const CROPS = {
-  weizen:  { name: 'Weizen',  icon: '🌾', seed: 8,  time: 40,  value: 36 },
+  weizen:  { name: 'Weizen',  icon: '🌾', seed: 8,  time: 40,  value: 36, hay: 1 },
   karotte: { name: 'Karotte', icon: '🥕', seed: 16, time: 70,  value: 80 },
   kuerbis: { name: 'Kürbis',  icon: '🎃', seed: 30, time: 120, value: 190 },
   mais:    { name: 'Mais',    icon: '🌽', seed: 12, time: 55,  value: 62 },
@@ -170,7 +173,7 @@ export class Hof {
     this.mode = 'menu';          // 'menu' (Bauen/Kaufen) oder 'tack' (Pferd ausrüsten)
     this.tackHorse = null;
     this.riding = null;          // wird von main.js gesetzt
-    this.coins = START_COINS;
+    this.coins = START_COINS; this.hay = 0;
     this.crop = 'weizen';
     this.open = false;
     this.prompt = '';
@@ -185,6 +188,7 @@ export class Hof {
       else if (e.code === 'KeyB') this.toggle(this.open && this.mode === 'tack' ? true : !this.open, 'menu');
       else if (e.code === 'KeyG') { if (this.open && this.mode === 'tack') this.toggle(false); else if (!this.open) this.openTack(); }
       else if (e.code === 'KeyF' && !this.open) this.act();
+      else if (e.code === 'KeyC') this.capture();
     });
   }
 
@@ -195,14 +199,14 @@ export class Hof {
     this.saved = d;
     if (d) {
       this.coins = d.coins ?? START_COINS; this.crop = CROPS[d.crop] ? d.crop : 'weizen';
-      this.wardrobe = new Set(d.wardrobe ?? []);
+      this.wardrobe = new Set(d.wardrobe ?? []); this.hay = d.hay ?? 0;
     }
   }
   _save() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        coins: this.coins, crop: this.crop, wardrobe: [...this.wardrobe],
-        pens: this.pens.map((p) => ({ kind: p.kind, x: p.x, z: p.z, yaw: p.yaw, animals: p.rec.animals, store: p.rec.store, acc: p.rec.acc,
+        coins: this.coins, hay: this.hay, crop: this.crop, vehicles: this.vehicles?.serialize() ?? this.saved?.vehicles ?? [], wardrobe: [...this.wardrobe],
+        pens: this.pens.map((p) => ({ kind: p.kind, x: p.x, z: p.z, yaw: p.yaw, animals: p.rec.animals, store: p.rec.store, acc: p.rec.acc, feed: p.rec.feed,
           horseTacks: p.list.filter((e) => e.type === 'horse').map((e) => e.a.tack ?? null) })),
         shops: this.shops.map((q) => ({ x: q.x, z: q.z, yaw: q.yaw, till: q.till })),
         fields: this.fields.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, crop: f.crop, t: f.t })),
@@ -219,10 +223,10 @@ export class Hof {
       for (const r of d.fields ?? []) this._makeField(r);
       for (const r of d.shops ?? []) this._makeShop(r);
       for (const r of d.free ?? []) this._spawnFree(r.type, r.x, r.z, r.tack);
+      for (const r of d.vehicles ?? []) this.vehicles?.spawn(r.kind, r.x, r.z, r.heading);
     } else {
-      const spot = this._findSpot();
-      this._makePen({ kind: 'stall', x: spot.x, z: spot.z, yaw: spot.yaw, animals: ['chick', 'chick', 'sheep', 'horse'], store: {}, acc: {} });
       this._save();
+      setTimeout(() => this.toast('Willkommen! 1) B drücken, Stall bauen · 2) wilde Tiere mit C einfangen · 3) Heu kaufen und mit F füttern'), 1500);
     }
     this._renderCoins();
   }
@@ -269,7 +273,7 @@ export class Hof {
   // ---------- Ställe ----------
   _makePen(rec) {
     const def = PENS[rec.kind] ?? PENS.stall;
-    const pen = { kind: PENS[rec.kind] ? rec.kind : 'stall', def, x: rec.x, z: rec.z, yaw: rec.yaw, w: def.w, d: def.d, breedT: 0, rec: { animals: [...rec.animals], store: { ...(rec.store ?? {}) }, acc: { ...(rec.acc ?? {}) }, horseTacks: rec.horseTacks ?? [] },
+    const pen = { kind: PENS[rec.kind] ? rec.kind : 'stall', def, x: rec.x, z: rec.z, yaw: rec.yaw, w: def.w, d: def.d, breedT: 0, rec: { animals: [...rec.animals], store: { ...(rec.store ?? {}) }, acc: { ...(rec.acc ?? {}) }, feed: rec.feed ?? def.cap * HAY.perAnimal / 2, horseTacks: rec.horseTacks ?? [] },
       obs: [], list: [], group: new THREE.Group(), restockT: 2 };
     const hw = def.w / 2, hd = def.d / 2, G = def.gate;
     const g = pen.group;
@@ -520,6 +524,66 @@ export class Hof {
     this._done(`${T.icon} ${T.name} gekauft – ${best.rec.animals.length}/${best.def.cap} im ${best.def.name}.`);
   }
 
+  buyHay() {
+    const cost = HAY.price * HAY.buyQty;
+    if (this.coins < cost) return this.toast('Dir fehlen noch Münzen.');
+    this.coins -= cost; this.hay += HAY.buyQty;
+    this._done(`🌾 ${HAY.buyQty} Ballen Heu gekauft (${this.hay} dabei). Beim Stall F drücken zum Füttern.`);
+  }
+
+  buyVehicle(kind) {
+    const V = VEHICLES[kind];
+    if (!this.vehicles) return;
+    if (this.coins < V.price) return this.toast('Dir fehlen noch Münzen.');
+    const p = this.player.position, yaw = this.getYaw();
+    for (const dist of [6, 9, 12]) {
+      const x = p.x + Math.sin(yaw) * dist, z = p.z + Math.cos(yaw) * dist;
+      if (this.terrain.height(x, z) < SEA_LEVEL + 0.3 || this.blocked?.(x, z)) continue;
+      this.coins -= V.price;
+      this.vehicles.spawn(kind, x, z, yaw + Math.PI / 2);
+      return this._done(`${V.icon} ${V.name} gekauft! Geh hin und drücke E zum Einsteigen.`);
+    }
+    this.toast('Hier ist kein Platz für ein Fahrzeug.');
+  }
+
+  /** Einfangen (C): ein wildes Tier in der Nähe kommt in den nächsten passenden Stall mit Platz. */
+  capture() {
+    if (this.open || this.riding?.active) return;
+    const a = this.animals.findWild(this.player.position, 6);
+    if (!a) return this.toast('Kein wildes Tier in der Nähe (Kuh, Schaf oder Pferd).');
+    const type = a.name;
+    if (!this.pens.length) return this.toast('Du brauchst zuerst einen Stall (B).');
+    const p = this.player.position;
+    let best = null, bd = Infinity;
+    for (const pen of this.pens) {
+      if (pen.rec.animals.length >= pen.def.cap || (pen.def.only && !pen.def.only.includes(type))) continue;
+      const d = Math.hypot(pen.x - p.x, pen.z - p.z);
+      if (d < bd) { bd = d; best = pen; }
+    }
+    if (!best) return this.toast(`${ANIMALS[type].icon} Kein Stall mit freiem Platz für dieses Tier.`);
+    this.animals.capture(a);
+    best.rec.animals.push(type);
+    this._spawnInPen(best, type);
+    this._done(`${ANIMALS[type].icon} ${ANIMALS[type].name} eingefangen – ${best.rec.animals.length}/${best.def.cap} im ${best.def.name}.`);
+  }
+
+  /** Der Traktor erntet reife Felder, über die er fährt, und sät gleich wieder aus. */
+  tractorWork(x, z) {
+    for (const f of this.fields) {
+      if (!f.crop || this._growth(f) < 1) continue;
+      const { lx, lz } = this._toLocal(f, x, z);
+      if (Math.abs(lx) > FIELD.size / 2 || Math.abs(lz) > FIELD.size / 2) continue;
+      const C = CROPS[f.crop];
+      this.coins += C.value; if (C.hay) this.hay += C.hay;
+      f.crop = null; f.t = 0;
+      let msg = `🚜 ${C.icon} ${C.name} geerntet: +${C.value} 🪙`;
+      const N = CROPS[this.crop];
+      if (this.coins >= N.seed) { this.coins -= N.seed; f.crop = this.crop; msg += ` · ${N.icon} neu gesät`; }
+      this._showCrop(f);
+      this._done(msg);
+    }
+  }
+
   _done(msg) { this.toast(msg); this._save(); this._renderCoins(); this.render(); }
 
   // ---------- Aktion (F) ----------
@@ -555,12 +619,17 @@ export class Hof {
     }
     if (n.kind === 'pen') {
       const pen = n.o, st = pen.rec.store;
+      let fedMsg = '';
+      const capFeed = pen.def.cap * HAY.perAnimal;
+      let bales = 0;
+      while (this.hay > 0 && pen.rec.feed + HAY.meals <= capFeed) { this.hay--; pen.rec.feed += HAY.meals; bales++; }
+      if (bales) fedMsg = `🌾 ${bales} Ballen gefüttert. `;
       let sum = 0, txt = [];
       for (const [k, c] of Object.entries(st)) if (c > 0) { sum += c * ITEMS[k].value; txt.push(`${ITEMS[k].icon}×${c}`); }
-      if (sum <= 0) return this.toast('Noch nichts da – die Tiere arbeiten daran.');
+      if (sum <= 0) { if (fedMsg) return this._done(fedMsg.trim()); return this.toast(pen.rec.feed <= 0 ? 'Die Tiere haben Hunger! Kaufe Heu (B) und füttere mit F.' : 'Noch nichts da – die Tiere arbeiten daran.'); }
       pen.rec.store = {};
       this.coins += sum;
-      this._done(`+${sum} 🪙  (${txt.join(' ')})`);
+      this._done(`${fedMsg}+${sum} 🪙  (${txt.join(' ')})`);
     } else {
       const f = n.o;
       if (!f.crop) {
@@ -571,7 +640,8 @@ export class Hof {
       } else if (this._growth(f) >= 1) {
         const C = CROPS[f.crop];
         this.coins += C.value; f.crop = null; f.t = 0; this._showCrop(f);
-        this._done(`+${C.value} 🪙  ${C.icon} ${C.name} geerntet!`);
+        if (C.hay) this.hay += C.hay;
+        this._done(`+${C.value} 🪙  ${C.icon} ${C.name} geerntet!${C.hay ? ` +${C.hay} 🌾 Heu` : ''}`);
       } else this.toast(`${CROPS[f.crop].icon} wächst noch … ${Math.round(this._growth(f) * 100)} %`);
     }
   }
@@ -586,7 +656,11 @@ export class Hof {
       // Erträge
       const counts = {};
       for (const t of pen.rec.animals) counts[t] = (counts[t] ?? 0) + 1;
+      const nAnimals = pen.rec.animals.length;
+      pen.rec.feed = Math.max(0, pen.rec.feed - dt * nAnimals / HAY.every);
+      const fed = pen.rec.feed > 0;
       for (const [t, n] of Object.entries(counts)) {
+        if (!fed) break;
         const T = ANIMALS[t];
         pen.rec.acc[t] = (pen.rec.acc[t] ?? 0) + dt * n * (T.item === 'dung' && pen.def.dungMul ? pen.def.dungMul : 1);
         if (pen.rec.acc[t] >= T.every) {
@@ -596,7 +670,7 @@ export class Hof {
       }
       // Gestüt: aus zwei Pferden wird irgendwann ein Fohlen
       if (pen.def.breed) {
-        if ((counts.horse ?? 0) >= 2 && pen.rec.animals.length < pen.def.cap) {
+        if (fed && (counts.horse ?? 0) >= 2 && pen.rec.animals.length < pen.def.cap) {
           pen.breedT += dt;
           if (pen.breedT >= pen.def.breed) {
             pen.breedT = 0; pen.rec.animals.push('horse'); this._spawnInPen(pen, 'horse');
@@ -630,7 +704,7 @@ export class Hof {
       }
       this._labelAt(pen.label, pen.labelPos, 1.5, playerPos, camera, w, h, () => {
         const items = Object.entries(pen.rec.store).filter(([, c]) => c > 0).map(([k, c]) => `${ITEMS[k].icon}${c}`).join(' ') || '–';
-        return [`${pen.def.name} · ${pen.rec.animals.length}/${pen.def.cap} Tiere`, items];
+        return [`${pen.def.name} · ${pen.rec.animals.length}/${pen.def.cap} Tiere`, `${pen.rec.feed > 0 ? '🌾 ' + Math.ceil(pen.rec.feed) : '⚠️ kein Futter!'} · ${items}`];
       });
     }
     for (const q of this.shops) {
@@ -671,7 +745,7 @@ export class Hof {
     }
     if (near?.kind === 'pen') {
       const tot = Object.entries(near.o.rec.store).reduce((s, [k, c]) => s + c * ITEMS[k].value, 0);
-      prompt = tot > 0 ? `F – einsammeln und verkaufen (+${tot} 🪙)` : 'Stall – hier ist noch nichts zum Einsammeln';
+      prompt = near.o.rec.feed <= 0 ? `F – füttern (${this.hay} 🌾 Ballen dabei)` : tot > 0 ? `F – einsammeln und verkaufen (+${tot} 🪙)${this.hay > 0 ? ' & füttern' : ''}` : 'Stall – hier ist noch nichts zum Einsammeln';
     } else if (near?.kind === 'shop') {
       prompt = near.o.till > 0 ? `F – Kasse leeren (+${near.o.till} 🪙)` : 'Hofladen – die Kasse füllt sich, wenn Kunden Waren aus den Ställen kaufen';
     } else if (near?.kind === 'field') {
@@ -710,6 +784,8 @@ export class Hof {
       else if (kind === 'shop') this.buildShop();
       else if (kind === 'field') this.buildField();
       else if (kind === 'buy') this.buyAnimal(arg);
+      else if (kind === 'hay') this.buyHay();
+      else if (kind === 'veh') this.buyVehicle(arg);
       else if (kind === 'crop') { this.crop = arg; this._save(); this.render(); }
       else if (kind === 'tack') this.equipTack(arg, arg2 ?? '');
       else if (kind === 'strip') this.stripTack();
@@ -818,6 +894,10 @@ export class Hof {
       h += btn(`buy:${k}`, `${T.icon} ${T.name}`, `${T.price} 🪙 · ${it.icon} ${it.value}/${T.every}s`, this.coins >= T.price);
     }
     h += `</div><p class="n">Das Tier kommt in den nächsten Stall mit freiem Platz.</p>`;
+    h += `<h4>Futter &amp; Fahrzeuge <span style="font-weight:400">· 🌾 ${this.hay} Ballen dabei</span></h4><div class="g">`;
+    h += btn('hay:', '🌾 Heu ×' + HAY.buyQty, `${HAY.price * HAY.buyQty} 🪙 · beim Stall F zum Füttern`, this.coins >= HAY.price * HAY.buyQty);
+    for (const [k, V] of Object.entries(VEHICLES)) h += btn(`veh:${k}`, `${V.icon} ${V.name}`, `${V.price} 🪙 · E zum Fahren`, this.coins >= V.price);
+    h += `</div><p class="n">Tiere ohne Futter liefern nichts. Wilde Kühe, Schafe und Pferde draussen fängst du mit C ein.</p>`;
     h += `<h4>Saatgut (für F auf dem Feld)</h4><div class="g">`;
     for (const [k, C] of Object.entries(CROPS)) h += btn(`crop:${k}`, `${C.icon} ${C.name}`, `Saat ${C.seed} · Ernte ${C.value} · ${C.time}s`, true, this.crop === k);
     h += `</div><button class="x" data-a="close:">Schliessen (B / Esc)</button>`;
