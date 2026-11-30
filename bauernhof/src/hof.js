@@ -18,6 +18,8 @@ export const ANIMALS = {
   chick: { name: 'Huhn',  icon: '🐔', price: 30,  item: 'egg',  every: 25 },
   sheep: { name: 'Schaf', icon: '🐑', price: 80,  item: 'wool', every: 45 },
   cow:   { name: 'Kuh',   icon: '🐄', price: 150, item: 'milk', every: 40 },
+  pig:   { name: 'Schwein', icon: '🐖', price: 110, item: 'truffle', every: 50 },
+  llama: { name: 'Lama',  icon: '🦙', price: 190, item: 'fleece', every: 55 },
   horse: { name: 'Pferd', icon: '🐴', price: 250, item: 'dung', every: 60 },
 };
 const ITEMS = {
@@ -25,11 +27,15 @@ const ITEMS = {
   wool: { icon: '🧶', name: 'Wolle',  value: 14 },
   milk: { icon: '🥛', name: 'Milch',  value: 22 },
   dung: { icon: '🌱', name: 'Dünger', value: 20 },
+  truffle: { icon: '🍄', name: 'Trüffel', value: 32 },
+  fleece:  { icon: '🧣', name: 'Lamawolle', value: 40 },
 };
 const CROPS = {
   weizen:  { name: 'Weizen',  icon: '🌾', seed: 8,  time: 40,  value: 36 },
   karotte: { name: 'Karotte', icon: '🥕', seed: 16, time: 70,  value: 80 },
   kuerbis: { name: 'Kürbis',  icon: '🎃', seed: 30, time: 120, value: 190 },
+  mais:    { name: 'Mais',    icon: '🌽', seed: 12, time: 55,  value: 62 },
+  erdbeere:{ name: 'Erdbeere',icon: '🍓', seed: 22, time: 90,  value: 125 },
 };
 // Stall-Arten: Platz, Tiere, Preis. Das Gestüt ist nur für Pferde, liefert mehr Dünger und bekommt Fohlen.
 const PENS = {
@@ -132,6 +138,19 @@ function cropGeo(kind) {
       P.push(paint(g, i % 2 ? 0x4f9a3a : 0x5fae44));
     }
     P.push(paint(new THREE.ConeGeometry(0.09, 0.28, 7).rotateX(Math.PI).translate(0, 0.08, 0), 0xef8a1c));
+  } else if (kind === 'mais') {
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1, x = Math.cos(a) * 0.12, z = Math.sin(a) * 0.12, h = 1.1 + i * 0.1;
+      P.push(paint(new THREE.CylinderGeometry(0.025, 0.035, h, 5).translate(x, h / 2, z), 0x6cae3c));
+      P.push(paint(new THREE.CylinderGeometry(0.05, 0.06, 0.3, 6).translate(x + 0.05, h * 0.6, z), 0xf2d13a));
+      P.push(paint(new THREE.BoxGeometry(0.4, 0.02, 0.08).rotateZ(0.5).rotateY(a).translate(x, h * 0.75, z), 0x4f9a3a));
+    }
+  } else if (kind === 'erdbeere') {
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.6;
+      P.push(paint(new THREE.SphereGeometry(0.16, 7, 5).scale(1, 0.5, 1).translate(Math.cos(a) * 0.2, 0.12, Math.sin(a) * 0.2), 0x4f9a3a));
+      P.push(paint(new THREE.ConeGeometry(0.06, 0.12, 6).rotateX(Math.PI).translate(Math.cos(a) * 0.2 + 0.05, 0.1, Math.sin(a) * 0.2 + 0.05), 0xd7263d));
+    }
   } else {
     P.push(paint(new THREE.SphereGeometry(0.34, 9, 7).scale(1, 0.75, 1).translate(0, 0.26, 0), 0xe9821b));
     P.push(paint(new THREE.CylinderGeometry(0.04, 0.06, 0.14, 5).translate(0, 0.54, 0), 0x4f7a2a));
